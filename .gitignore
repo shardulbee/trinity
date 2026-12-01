@@ -1,0 +1,5 @@
+.alabaster/
+ios/*.xcodeproj
+ios/Trinity/Info.plist
+ios/Trinity/Trinity.entitlements
+.derived-data.noindex/

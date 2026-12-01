@@ -1,0 +1,70 @@
+# Sourced by scripts/ios-ship on the Mac, as shardul:
+# the App Store Connect key and the GUI session that signing needs.
+# shellcheck shell=bash disable=SC2034,SC2016 # auth_args is for the caller; $status expands in the generated script
+
+# With an App Store Connect API key, Xcode registers App IDs, App Groups and
+# profiles itself, with no account signed in to Xcode: ASC_KEY_ID,
+# ASC_ISSUER_ID and ASC_PRIVATE_KEY, the .p8's text (newlines optional).
+# Sets auth_args (empty without a key) and key_file, which the caller removes.
+asc_auth() {
+  auth_args=()
+  [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER_ID:-}" && -n "${ASC_PRIVATE_KEY:-}" ]] || return 0
+  key_file="$1/AuthKey_${ASC_KEY_ID}.p8"
+  (
+    umask 077
+    {
+      printf -- '-----BEGIN PRIVATE KEY-----\n'
+      printf '%s' "$ASC_PRIVATE_KEY" | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \t\r\n' | fold -w 64
+      printf -- '\n-----END PRIVATE KEY-----\n'
+    } >"$key_file"
+  )
+  auth_args=(
+    -allowProvisioningUpdates -authenticationKeyPath "$key_file"
+    -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+  )
+  echo "Provisioning with App Store Connect API key $ASC_KEY_ID."
+}
+
+# Runs xcodebuild ARGS... in the logged-in Aqua (GUI) session, where codesign
+# can use the login keychain's signing key, which an SSH session can't
+# (errSecInternalComponent), as Chouquette and Sharkey do. Without a GUI session it
+# runs here. Prints xcodebuild's output; returns its status.
+xcodebuild_signed() {
+  if ! /bin/launchctl print "gui/$(id -u)" >/dev/null 2>&1; then
+    env -u CC -u CXX /usr/bin/xcodebuild "$@" 2>&1
+    return
+  fi
+  local dir label domain
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/xcodebuild-signed.XXXXXX")"
+  label="com.trinity.xcodebuild-signed.$RANDOM.$$"
+  domain="gui/$(id -u)"
+  {
+    printf '#!/bin/bash\ncd %q\nunset SDKROOT TOOLCHAINS\n' "$PWD"
+    printf 'env -u CC -u CXX DEVELOPER_DIR=%q /usr/bin/xcodebuild' "$DEVELOPER_DIR"
+    printf ' %q' "$@"
+    printf ' >%q 2>&1\nstatus=$?\n' "$dir/output"
+    printf 'printf "%%s\\n" "$status" >%q\nmv %q %q\n' "$dir/status.tmp" "$dir/status.tmp" "$dir/status"
+  } >"$dir/run"
+  chmod 700 "$dir/run"
+  cat >"$dir/job.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array><string>$dir/run</string></array>
+<key>RunAtLoad</key><true/>
+<key>ProcessType</key><string>Interactive</string>
+</dict></plist>
+EOF
+  /bin/launchctl bootstrap "$domain" "$dir/job.plist"
+  local waited=$SECONDS
+  while [[ ! -s "$dir/status" ]] && (( SECONDS - waited < 1800 )); do
+    sleep 0.5
+  done
+  /bin/launchctl bootout "$domain/$label" 2>/dev/null || true
+  cat "$dir/output" 2>/dev/null || true
+  local status
+  status="$(cat "$dir/status" 2>/dev/null || echo timeout)"
+  rm -rf "$dir"
+  [[ "$status" == 0 ]]
+}

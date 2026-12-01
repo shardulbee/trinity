@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Archives the app and exports a development-signed .ipa into OUT. Runs on the Mac as shardul
+# (`mac phone install`), which installs it on the phone. Development, not Ad Hoc: the
+# Family Controls entitlement is development-only until Apple grants distribution.
+set -euo pipefail
+
+(( $# == 1 )) || { echo "usage: $0 OUT" >&2; exit 1; }
+out_ipa=$1
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+source scripts/ios-env
+source scripts/ios-signing
+[[ -n "${ASC_KEY_ID:-}" ]] || { echo "No App Store Connect API key (~shardul/.config/mac-phone/asc.env)." >&2; exit 1; }
+cache="$HOME/.cache/trinity-ios/ship"
+mkdir -p "$cache"
+out="$(mktemp -d "$cache/run.XXXXXX")"
+trap 'rm -rf "$out"' EXIT
+asc_auth "$out"
+
+build="$(date -u +%Y%m%d.%H%M)"
+xcodegen generate --spec ios/project.yml --quiet
+
+xcodebuild_signed archive -project ios/Trinity.xcodeproj -scheme Trinity -configuration Release -quiet \
+  -destination "generic/platform=iOS" -derivedDataPath "$cache/DerivedData" -archivePath "$out/Trinity.xcarchive" \
+  CURRENT_PROJECT_VERSION="$build" "${auth_args[@]}"
+
+cat >"$out/export.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>method</key><string>debugging</string>
+<key>teamID</key><string>2M5VJ3V9N5</string>
+<key>signingStyle</key><string>automatic</string>
+<key>thinning</key><string>&lt;none&gt;</string>
+</dict></plist>
+PLIST
+xcodebuild_signed -exportArchive -archivePath "$out/Trinity.xcarchive" -exportOptionsPlist "$out/export.plist" \
+  -exportPath "$out/export" "${auth_args[@]}"
+(cd "$out" && unzip -q export/*.ipa -d unzipped && codesign -d --entitlements - unzipped/Payload/Trinity.app 2>/dev/null | grep -E 'family|nfc|get-task|application-identifier' -A2 || true)
+mv "$out/export/"*.ipa "$out_ipa/"

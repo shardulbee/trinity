@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Builds the app for the Simulator into .derived-data.noindex (on the Mac, via `mac run`).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source scripts/ios-env
+xcodegen generate --spec ios/project.yml --quiet
+xcodebuild -project ios/Trinity.xcodeproj -scheme Trinity -derivedDataPath .derived-data.noindex \
+  -destination "generic/platform=iOS Simulator" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet build

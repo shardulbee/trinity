@@ -1,0 +1,39 @@
+name: Trinity
+options:
+  bundleIdPrefix: com.choux
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2M5VJ3V9N5
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Trinity:
+    type: application
+    platform: iOS
+    sources: [Trinity]
+    entitlements:
+      path: Trinity/Trinity.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.developer.nfc.readersession.formats: [TAG]
+    info:
+      path: Trinity/Info.plist
+      properties:
+        CFBundleDisplayName: Trinity
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Dark
+        NFCReaderUsageDescription: Trinity reads your cards to lock and unlock apps.
+        com.apple.developer.nfc.readersession.iso7816.select-identifiers: [D2760000850101]
+        TrinitySourceRevision: $(TRINITY_SOURCE_REVISION)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.choux.trinity
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"

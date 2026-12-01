@@ -1,0 +1,32 @@
+# Sourced by scripts/ios-*: the Mac's toolchain, whatever installed it.
+# shellcheck shell=bash
+
+for dir in /opt/homebrew/bin /usr/local/bin "$HOME/.nix-profile/bin" "/etc/profiles/per-user/$USER/bin" \
+  /run/current-system/sw/bin /nix/var/nix/profiles/default/bin "$HOME/.local/bin" "$HOME/bin" "$HOME/.mint/bin"; do
+  [[ -d "$dir" && ":$PATH:" != *":$dir:"* ]] && PATH="$PATH:$dir"
+done
+export PATH
+export DEVELOPER_DIR="${DEVELOPER_DIR:-$(/usr/bin/xcode-select -p)}"
+unset SDKROOT TOOLCHAINS
+
+# XcodeGen expands this into the app's Info.plist at generation time. Do not
+# accept an inherited revision: it must describe this checkout, not its caller.
+TRINITY_SOURCE_REVISION="$(git rev-parse --verify HEAD)"
+if ! git diff --quiet HEAD -- ios scripts/ios-env || [[ -n "$(git ls-files --others --exclude-standard -- ios)" ]]; then
+  TRINITY_SOURCE_REVISION="$TRINITY_SOURCE_REVISION-dirty"
+fi
+export TRINITY_SOURCE_REVISION
+
+# XcodeGen generates ios/Trinity.xcodeproj from ios/project.yml. Without one
+# installed, use a pinned release.
+if ! command -v xcodegen >/dev/null 2>&1; then
+  xcodegen_version=2.44.1
+  xcodegen_dir="$HOME/.cache/trinity-ios/xcodegen-$xcodegen_version"
+  if [[ ! -x "$xcodegen_dir/xcodegen/bin/xcodegen" ]]; then
+    echo "Downloading XcodeGen $xcodegen_version"
+    mkdir -p "$xcodegen_dir"
+    /usr/bin/curl -fsSL "https://github.com/yonaskolb/XcodeGen/releases/download/$xcodegen_version/xcodegen.zip" -o "$xcodegen_dir/xcodegen.zip"
+    /usr/bin/unzip -q -o "$xcodegen_dir/xcodegen.zip" -d "$xcodegen_dir"
+  fi
+  PATH="$xcodegen_dir/xcodegen/bin:$PATH"
+fi
